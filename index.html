@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schedule Redactor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm back-office tool; clear, exact, reassuring about privacy.
+   IDEA: a clerk's redaction desk: documents go in, the struck lines are logged.
+   PICTURE: the working tool itself: drop tray, the log of what was removed, a live page preview.
+   COLOUR and TYPE: stone ground, white panels, black ink, brick for the removed items; Schibsted Grotesk.
+   LAYOUT: title band, then the drop tray and settings left, the preview right; stacks below 900px. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211f1c);--ink:light-dark(#111,#eeebe6);
+ --mute:light-dark(#5e5a54,#a9a39a);--line:light-dark(#cfcac2,#3a3631);--brick:#c8371e;--brick-ink:light-dark(#a82b15,#ff7a5c);
+ --ok:light-dark(#1f6b3a,#7fd49b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+header.band{padding-bottom:12px}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0 0 10px;text-wrap:balance;font-weight:700}
+.lede{margin:0;max-width:64ch;color:var(--mute)}
+.lock{display:inline-flex;gap:8px;align-items:center;margin-top:14px;font-size:14px;font-weight:500}
+.lock svg{flex:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:20px;max-width:1240px;margin:0 auto;padding-top:12px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:20px}
+h2{font-size:20px;margin:0 0 12px;line-height:1.2}
+.drop{display:grid;place-items:center;text-align:center;gap:6px;min-height:190px;border:2px dashed var(--line);border-radius:6px;padding:24px;cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--brick);background:color-mix(in srgb,var(--brick) 6%,transparent)}
+.drop strong{font-size:20px}
+.drop span{color:var(--mute);font-size:14px}
+.drop{position:relative}
+.drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:2}
+.drop:focus-within{outline:3px solid var(--brick);outline-offset:2px}
+.drop[data-state=err]{border-color:var(--brick);border-style:solid}
+.drop[data-state=err] strong{color:var(--brick-ink)}
+.prog{width:min(260px,80%);height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
+.prog[hidden]{display:none}
+.prog i{display:block;height:100%;width:0;background:var(--brick);transition:width .2s}
+.status{font-size:14px;color:var(--mute);margin:10px 0 0;min-height:1.5em}
+fieldset{border:0;padding:0;margin:20px 0 0}
+legend{font-weight:700;margin-bottom:8px;padding:0}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.opt input[type=checkbox]{width:20px;height:20px;margin:2px 0 0;accent-color:var(--brick);flex:none}
+.opt small{display:block;color:var(--mute);font-size:13px}
+.fill{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.fill label{display:flex;gap:6px;align-items:center;font-size:14px}
+.text{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);margin-top:6px}
+button{font:inherit;font-weight:500;min-height:44px;padding:0 18px;border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.files{list-style:none;margin:16px 0 0;padding:0}
+.file{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+.file.sel .name{text-decoration:underline;text-decoration-color:var(--brick);text-underline-offset:4px}
+.name{font-weight:700;overflow-wrap:anywhere;background:none;border:0;color:var(--ink);padding:0;min-height:0;text-align:left;cursor:pointer}
+.meta{grid-column:1/-1;font-size:14px;color:var(--mute)}
+.meta ul{margin:4px 0 0;padding-left:18px}
+.meta li s{color:var(--brick-ink);text-decoration-thickness:2px}
+.badge{font-size:13px;font-weight:700;white-space:nowrap}
+.badge.ok{color:var(--ok)}.badge.bad{color:var(--brick-ink)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.preview{display:flex;flex-direction:column}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.tabs button{min-height:36px;padding:0 14px}
+.tabs .pg{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+.sheet{flex:1;background:var(--bg);border-radius:4px;display:grid;place-items:center;min-height:420px;padding:14px;overflow:auto}
+.sheet img{max-width:100%;height:auto;box-shadow:0 1px 2px rgba(0,0,0,.15),0 8px 24px rgba(0,0,0,.12);background:#fff}
+.empty{color:var(--mute);text-align:center;max-width:34ch}
+.empty svg{display:block;margin:0 auto 12px}
+footer{max-width:1240px;margin:0 auto;font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="max-width:1340px;margin:0 auto">
+  <h1>Repayment schedule redactor</h1>
+  <p class="lede">Drop in client repayment schedules. The username line and the website link are deleted from the PDF, and the client details, table, totals and page numbers stay exactly as they were.</p>
+  <div class="lock"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="7" width="11" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Files are processed inside your browser. Nothing is uploaded.</div>
+</header>
+
+<main class="band" style="padding-top:12px">
+  <section class="panel" aria-labelledby="h-in">
+    <h2 id="h-in">1. Add PDFs</h2>
+    <div class="drop" id="drop">
+      <input type="file" id="pick" accept="application/pdf,.pdf" multiple aria-label="Choose PDF files">
+      <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><path d="M11 4h16l9 9v27H11z" fill="var(--panel)" stroke="currentColor" stroke-width="2"/><path d="M27 4v9h9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 22h15M16 27h15M16 32h9" stroke="var(--brick)" stroke-width="3"/></svg>
+      <strong id="d-title">Drop PDF files here</strong>
+      <span id="d-sub">or click to choose. You can add several at once.</span>
+      <div class="prog"><i id="bar"></i></div>
+    </div>
+    <p class="status" id="status" role="status">Loading the PDF engine…</p>
+
+    <fieldset>
+      <legend>2. What to remove</legend>
+      <label class="opt"><input type="checkbox" id="o-user" checked><span>Username line<small>The “Username:” label and its value</small></span></label>
+      <label class="opt"><input type="checkbox" id="o-url" checked><span>Website links<small>Any address starting with http, https or www, on every page</small></span></label>
+      <label class="opt"><input type="checkbox" id="o-meta" checked><span>Hidden file details<small>Title, creator and producer stored inside the PDF</small></span></label>
+      <div class="opt" style="display:block">
+        <label for="o-extra">Other lines to remove <small style="display:inline">(optional, separate with commas)</small></label>
+        <input class="text" id="o-extra" placeholder="e.g. Client ID:, Account ID:" autocomplete="off">
+      </div>
+      <div class="opt" style="display:block">
+        <span>Removed areas look</span>
+        <div class="fill">
+          <label><input type="radio" name="fill" value="white" checked> Blank (white)</label>
+          <label><input type="radio" name="fill" value="black"> Black bars</label>
+        </div>
+      </div>
+    </fieldset>
+
+    <ul class="files" id="files"></ul>
+    <div class="actions">
+      <button id="dl-one" disabled>Download selected PDF</button>
+      <button id="dl-all" class="ghost" disabled>Download all (.zip)</button>
+      <button id="clear" class="ghost" disabled>Clear</button>
+    </div>
+    <p class="status" id="dl-status" role="status"></p>
+  </section>
+
+  <section class="panel preview" aria-labelledby="h-pv">
+    <h2 id="h-pv">3. Check the result</h2>
+    <div class="tabs" role="group" aria-label="Preview">
+      <button id="t-after" aria-pressed="true">Redacted</button>
+      <button id="t-before" class="ghost" aria-pressed="false">Original</button>
+      <span class="pg"><button class="ghost" id="pg-prev" aria-label="Previous page">‹</button><span id="pg-lbl">–</span><button class="ghost" id="pg-next" aria-label="Next page">›</button></span>
+    </div>
+    <div class="sheet" id="sheet">
+      <div class="empty"><svg width="64" height="80" viewBox="0 0 64 80" aria-hidden="true"><rect x="4" y="4" width="56" height="72" rx="2" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><rect x="12" y="14" width="20" height="5" fill="var(--brick)"/><rect x="12" y="24" width="34" height="4" fill="var(--line)"/><rect x="12" y="32" width="40" height="3" fill="var(--line)"/><rect x="12" y="38" width="40" height="3" fill="var(--line)"/><rect x="12" y="44" width="40" height="3" fill="var(--line)"/><rect x="12" y="66" width="30" height="4" fill="var(--brick)"/></svg>A preview of the cleaned page appears here so you can check it before downloading.</div>
+    </div>
+  </section>
+</main>
+<footer class="band" style="padding-top:0">Each file is checked after cleaning: “Verified” means the removed text can no longer be found anywhere in the new PDF.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const drop = $("drop");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let mupdf = null, core = null, downloads = null;
+const items = []; // {name, src: Uint8Array, out, found, verified, pages}
+let sel = -1, view = "after", pageNo = 0, lastUrl = null;
+
+const status = t => { $("status").textContent = t; };
+
+const queue = [];
+const dropMsg = (title, sub, cls = "") => { $("d-title").textContent = title; $("d-sub").textContent = sub; drop.dataset.state = cls; };
+
+async function fetchWithProgress(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  const total = +res.headers.get("Content-Length") || 10416688;
+  const reader = res.body.getReader(); const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    chunks.push(value); got += value.length;
+    const pct = Math.min(99, Math.round(got / total * 100));
+    $("bar").style.width = pct + "%";
+    status(`Loading the PDF engine… ${pct}% (first time only takes a few seconds)`);
+  }
+  const buf = new Uint8Array(got); let o = 0; for (const c of chunks) { buf.set(c, o); o += c.length; }
+  return buf;
+}
+
+async function boot() {
+  const attempts = [
+    async () => { globalThis.$libmupdf_wasm_Module = { wasmBinary: await fetchWithProgress(new URL("./lib/mupdf-wasm.wasm", location.href).href) };
+                  return import("./lib/mupdf.js"); },
+    async () => { delete globalThis.$libmupdf_wasm_Module; status("Trying a second source for the PDF engine…");
+                  return import("https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js"); }
+  ];
+  let lastErr;
+  for (const go of attempts) {
+    try {
+      [mupdf, core] = await Promise.all([go(), import("./redact-core.js")]);
+      $("bar").style.width = "100%"; $("bar").parentElement.hidden = true;
+      dropMsg("Drop PDF files here", "or click to choose. You can add several at once.");
+      status("Ready. Add one or more PDF files.");
+      if (queue.length) addFiles(queue.splice(0));
+      return;
+    } catch (e) { lastErr = e; console.error(e); }
+  }
+  $("bar").parentElement.hidden = true;
+  dropMsg("The PDF engine could not load", "Please reload the page. If it keeps happening, use the latest Chrome, Edge or Safari on a computer.", "err");
+  status("Error details: " + (lastErr?.message || lastErr || "unknown"));
+}
+boot();
+(async () => { try { downloads = await window.claude?.use?.("downloads"); } catch {} refresh(); })();
+
+function opts() {
+  const labels = [];
+  if ($("o-user").checked) labels.push("Username:");
+  for (const s of $("o-extra").value.split(",")) if (s.trim()) labels.push(s.trim());
+  return { labels, urls: $("o-url").checked, metadata: $("o-meta").checked,
+           black: document.querySelector('input[name=fill]:checked').value === "black" };
+}
+
+function process(it) {
+  try {
+    const r = core.redactPdf(mupdf, it.src.slice(), opts());
+    it.out = r.bytes; it.found = r.found; it.verified = r.verified; it.leftovers = r.leftovers; it.pages = r.pages; it.err = null;
+  } catch (e) { it.err = e.message || "Could not read this PDF."; it.out = null; }
+}
+
+async function addFiles(list) {
+  const pdfs = [...list].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!pdfs.length) { status("Please choose PDF files (.pdf)."); return; }
+  if (!mupdf) {
+    queue.push(...pdfs);
+    if (drop.dataset.state !== "err") dropMsg(`${queue.length} file(s) waiting`, "They will be cleaned as soon as the PDF engine finishes loading.");
+    return;
+  }
+  for (let i = 0; i < pdfs.length; i++) {
+    status(`Cleaning ${i + 1} of ${pdfs.length}: ${pdfs[i].name}`);
+    await new Promise(r => setTimeout(r, 0));
+    const it = { name: pdfs[i].name, src: new Uint8Array(await pdfs[i].arrayBuffer()) };
+    process(it);
+    items.push(it);
+  }
+  sel = items.length - 1; pageNo = 0;
+  const bad = items.filter(i => i.err || !i.verified).length;
+  status(bad ? `${items.length} file(s) processed, ${bad} need attention.` : `${items.length} file(s) cleaned and verified.`);
+  refresh(); render();
+}
+
+function reprocessAll() {
+  if (!items.length) return;
+  items.forEach(process); refresh(); render();
+  status("Settings changed. All files were cleaned again.");
+}
+
+function short(t) { return t.length > 48 ? t.slice(0, 45) + "…" : t; }
+
+function refresh() {
+  $("files").innerHTML = items.map((it, i) => {
+    let badge, detail;
+    if (it.err) { badge = `<span class="badge bad">Error</span>`; detail = esc(it.err); }
+    else {
+      badge = it.verified ? `<span class="badge ok">✓ Verified</span>` : `<span class="badge bad">Check manually</span>`;
+      const f = it.found;
+      detail = f.length
+        ? `${it.pages} page(s). Removed:<ul>${f.map(x => `<li>Page ${x.page}: <s>${esc(short(x.text))}</s></li>`).join("")}</ul>`
+        : `${it.pages} page(s). Nothing matching was found, so the file is unchanged.`;
+      if (!it.verified) detail += `<br>Still found: ${esc(it.leftovers.join(", "))}`;
+    }
+    return `<li class="file${i === sel ? " sel" : ""}"><button class="name" data-i="${i}">${esc(it.name)}</button>${badge}<div class="meta">${detail}</div></li>`;
+  }).join("");
+  const ok = items.some(i => i.out);
+  $("dl-one").disabled = !(items[sel]?.out) || !downloads;
+  $("dl-all").disabled = !ok || !downloads || items.length < 2;
+  $("clear").disabled = !items.length;
+  if (items.length && !downloads) $("dl-status").textContent = "Downloads are not available in this view. Open the page in a browser to save files.";
+}
+
+function render() {
+  const it = items[sel];
+  if (!it || it.err) return;
+  const bytes = view === "after" ? it.out : it.src;
+  try {
+    const doc = mupdf.Document.openDocument(bytes.slice(), "application/pdf");
+    const n = doc.countPages(); pageNo = Math.min(pageNo, n - 1);
+    const pg = doc.loadPage(pageNo);
+    const pix = pg.toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false, true);
+    const png = pix.asPNG();
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    const img = new Image(); img.src = lastUrl; img.alt = `${view === "after" ? "Redacted" : "Original"} page ${pageNo + 1} of ${it.name}`;
+    $("sheet").replaceChildren(img);
+    $("pg-lbl").textContent = `Page ${pageNo + 1} of ${n}`;
+    $("pg-prev").disabled = pageNo === 0; $("pg-next").disabled = pageNo >= n - 1;
+  } catch (e) { $("sheet").textContent = "Preview not available for this file."; }
+}
+
+function outName(n) { return n.replace(/\.pdf$/i, "") + "_redacted.pdf"; }
+
+async function save(filename, data) {
+  $("dl-status").textContent = "";
+  try { await downloads.save({ filename, data }); $("dl-status").textContent = `Saved ${filename}`; }
+  catch (e) {
+    const m = { declined: "Download cancelled.", rate_limited: "Please wait a moment and try again.", host_unavailable: "This app cannot save files. Open the page in a browser or on a computer." };
+    $("dl-status").textContent = m[e?.code] || "The file could not be saved here.";
+  }
+}
+
+// Events: the whole page accepts dropped files, so a drop slightly outside the box still works
+$("pick").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
+["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) drop.classList.remove("over"); });
+document.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer?.files?.length) addFiles([...e.dataTransfer.files]); });
+["o-user", "o-url", "o-meta"].forEach(id => $(id).addEventListener("change", reprocessAll));
+$("o-extra").addEventListener("change", reprocessAll);
+document.querySelectorAll('input[name=fill]').forEach(r => r.addEventListener("change", reprocessAll));
+$("files").addEventListener("click", e => { const b = e.target.closest(".name"); if (!b) return; sel = +b.dataset.i; pageNo = 0; refresh(); render(); });
+const setView = v => { view = v; $("t-after").className = v === "after" ? "" : "ghost"; $("t-before").className = v === "before" ? "" : "ghost";
+  $("t-after").setAttribute("aria-pressed", v === "after"); $("t-before").setAttribute("aria-pressed", v === "before"); render(); };
+$("t-after").addEventListener("click", () => setView("after"));
+$("t-before").addEventListener("click", () => setView("before"));
+$("pg-prev").addEventListener("click", () => { if (pageNo > 0) { pageNo--; render(); } });
+$("pg-next").addEventListener("click", () => { pageNo++; render(); });
+$("dl-one").addEventListener("click", () => { const it = items[sel]; if (it?.out) save(outName(it.name), new Blob([it.out])); });
+$("dl-all").addEventListener("click", async () => {
+  if (!window.JSZip) { $("dl-status").textContent = "Zip is not available. Download files one at a time."; return; }
+  const zip = new JSZip();
+  items.filter(i => i.out).forEach(i => zip.file(outName(i.name), i.out));
+  save("redacted_schedules.zip", await zip.generateAsync({ type: "blob" }));
+});
+$("clear").addEventListener("click", () => { items.length = 0; sel = -1; refresh(); $("pg-lbl").textContent = "–"; $("dl-status").textContent = "";
+  $("sheet").innerHTML = '<div class="empty">A preview of the cleaned page appears here so you can check it before downloading.</div>'; status("Ready. Add one or more PDF files."); });
+}
+</script>
+</body>
+</html>
